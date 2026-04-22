@@ -3,6 +3,9 @@
 import { AssessmentResult, ResultType, ResultSection } from '@/types'
 import { RESULT_TYPE_NAMES, getSecondaryAnalysis } from '@/data/results'
 import Link from 'next/link'
+import { useRef, useState } from 'react'
+import html2canvas from 'html2canvas'
+import jsPDF from 'jspdf'
 
 const TYPE_COLORS: Record<ResultType, { badge: string; bar: string }> = {
   hidden: { badge: 'bg-blue-100 text-blue-700', bar: 'bg-blue-400' },
@@ -122,9 +125,46 @@ export default function ResultCard({ result, onRetake }: ResultCardProps) {
   const { primary, secondary, scores, primaryContent } = result
   const maxScore = 32
   const secondarySection = getSecondaryAnalysis(primary, secondary)
+  const reportRef = useRef<HTMLDivElement>(null)
+  const [downloading, setDownloading] = useState(false)
+
+  const handleDownloadPDF = async () => {
+    if (!reportRef.current || downloading) return
+    setDownloading(true)
+    try {
+      const canvas = await html2canvas(reportRef.current, {
+        scale: 2,
+        useCORS: true,
+        logging: false,
+      })
+      const imgData = canvas.toDataURL('image/png')
+      const pdf = new jsPDF('p', 'mm', 'a4')
+      const pageWidth = pdf.internal.pageSize.getWidth()
+      const pageHeight = pdf.internal.pageSize.getHeight()
+      const imgWidth = pageWidth - 20
+      const imgHeight = (canvas.height * imgWidth) / canvas.width
+      let heightLeft = imgHeight
+      let position = 10
+
+      pdf.addImage(imgData, 'PNG', 10, position, imgWidth, imgHeight)
+      heightLeft -= (pageHeight - 20)
+
+      while (heightLeft > 0) {
+        position = heightLeft - imgHeight + 10
+        pdf.addPage()
+        pdf.addImage(imgData, 'PNG', 10, position, imgWidth, imgHeight)
+        heightLeft -= (pageHeight - 20)
+      }
+
+      pdf.save(`优势商业卡点测评报告-${primaryContent.typeName}.pdf`)
+    } catch (e) {
+      console.error('PDF generation failed:', e)
+    }
+    setDownloading(false)
+  }
 
   return (
-    <div className="space-y-0 divide-y divide-slate-100">
+    <div className="space-y-0 divide-y divide-slate-100" ref={reportRef}>
       {/* Primary Result Hero */}
       <div className="pb-8 text-center">
         <div className="mb-2 text-sm font-medium uppercase tracking-wider text-slate-400">
@@ -193,9 +233,12 @@ export default function ResultCard({ result, onRetake }: ResultCardProps) {
       </div>
 
       {/* Retake */}
-      <div className="py-6 text-center">
+      <div className="py-6 text-center space-x-3">
         <button onClick={onRetake} className="btn-secondary">
           重新测评
+        </button>
+        <button onClick={handleDownloadPDF} disabled={downloading} className="btn-primary">
+          {downloading ? '生成中...' : '下载PDF报告'}
         </button>
       </div>
     </div>
